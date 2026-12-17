@@ -429,6 +429,18 @@ class BuiltSite(unittest.TestCase):
                 self.assertGreater(len(blocks), 0)
                 self.assertEqual(highlighted, [])
 
+    def test_never_nests_a_code_block_inside_a_paragraph(self):
+        # <pre> cannot appear inside <p>: browsers end the paragraph at the
+        # block and turn its closing tag into an empty paragraph.
+        for source in sources():
+            with self.subTest(page=str(source)):
+                nested = [
+                    element
+                    for element in elements(document(source), "pre")
+                    if any(ancestor.tag == "p" for ancestor in element.ancestors())
+                ]
+                self.assertEqual(nested, [])
+
     def test_ships_a_theme_bundle_that_exposes_the_alert_subject(self):
         bundles = [
             resolve(page_path(HOME), element.attrs["src"])
