@@ -22,7 +22,9 @@ DOCS = ROOT / "docs"
 SITE = Path(os.environ.get("SITE_DIR", ROOT / "site")).resolve()
 CONFIG = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
 SITE_NAME = re.search(r"^site_name:\s*(.+?)\s*$", CONFIG, re.MULTILINE).group(1)
-NAV_SPANS = CONFIG.count("<span class=s>")
+# The class of the year prefix in problem titles, hidden in the sidebar.
+YEAR_CLASS = "yr"
+NAV_SPANS = CONFIG.count(f"<span class={YEAR_CLASS}>")
 
 SCRIPTS = ["dyalog-run.js", "lb.js", "matomo.js", "track-test-buttons.js"]
 
@@ -300,7 +302,7 @@ class BuiltSite(unittest.TestCase):
                 spans = [
                     element
                     for element in in_navigation
-                    if element.tag == "span" and "s" in element.classes
+                    if element.tag == "span" and YEAR_CLASS in element.classes
                 ]
                 escaped = [
                     element
