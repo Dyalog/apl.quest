@@ -29,6 +29,10 @@ SCRIPTS = ["dyalog-run.js", "lb.js", "matomo.js", "track-test-buttons.js"]
 FRONT_MATTER = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
 FIELD = re.compile(r'^(\w+):\s*"(.*)"\s*$', re.MULTILINE)
 FENCE = re.compile(r"^\s*(```|~~~)", re.MULTILINE)
+MARKUP_CLASS = re.compile(r"""\bclass=(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""")
+# A class name in selector position: followed by "{" before any ";", "{" or
+# "}". The character before the dot rules out property access in scripts.
+SELECTOR_CLASS = re.compile(r"(?<![\w$)\]-])\.(-?[_a-zA-Z][\w-]*)(?=[^{};]*\{)")
 
 # Search index locations differ between generators: MkDocs writes
 # search/search_index.json with "docs", Zensical writes search.json with "items".
@@ -208,6 +212,36 @@ def built(target):
 
 
 HOME = Path("index.md")
+
+
+def markup_classes(html):
+    return {
+        name
+        for groups in MARKUP_CLASS.findall(html)
+        for name in "".join(groups).split()
+    }
+
+
+def search_indexes():
+    return [
+        (SITE / name, key) for name, key in SEARCH_INDEXES if (SITE / name).is_file()
+    ]
+
+
+def theme_stylesheets():
+    return [
+        resolve(page_path(HOME), element.attrs["href"])
+        for element in elements(document(HOME), "link", rel="stylesheet")
+        if "/stylesheets/" in element.attrs.get("href", "")
+    ]
+
+
+def theme_bundles():
+    return [
+        resolve(page_path(HOME), element.attrs["src"])
+        for element in elements(document(HOME), "script")
+        if re.search(r"/javascripts/bundle\b[^/]*\.js$", element.attrs.get("src", ""))
+    ]
 
 
 class BuiltSite(unittest.TestCase):
@@ -442,25 +476,42 @@ class BuiltSite(unittest.TestCase):
                 self.assertEqual(nested, [])
 
     def test_ships_a_theme_bundle_that_exposes_the_alert_subject(self):
-        bundles = [
-            resolve(page_path(HOME), element.attrs["src"])
-            for element in elements(document(HOME), "script")
-            if re.search(
-                r"/javascripts/bundle\b[^/]*\.js$", element.attrs.get("src", "")
-            )
-        ]
+        bundles = theme_bundles()
         self.assertEqual(len(bundles), 1)
         self.assertTrue(built(bundles[0]), bundles[0])
         self.assertRegex(
             bundles[0].read_text(encoding="utf-8"), r"\bwindow\.alert\$\s*="
         )
 
+    def test_indexes_no_markup_with_a_class_the_theme_styles(self):
+        # Search results show indexed titles, breadcrumb paths and excerpts as
+        # HTML, including the markup in navigation titles. Zensical renders
+        # them inside the search dialog's shadow root, where only the
+        # stylesheet in the theme bundle applies and its class names are
+        # minified to single letters; page styles cannot reach in to undo a
+        # shared class.
+        indexes = search_indexes()
+        self.assertEqual(len(indexes), 1)
+        path, key = indexes[0]
+        indexed = set()
+        for entry in json.loads(path.read_text(encoding="utf-8"))[key]:
+            for value in entry.values():
+                for text in value if isinstance(value, list) else [value]:
+                    if isinstance(text, str):
+                        indexed |= markup_classes(text)
+        stylesheets = theme_stylesheets()
+        bundles = theme_bundles()
+        self.assertGreater(len(stylesheets), 0)
+        self.assertEqual(len(bundles), 1)
+        theme = set()
+        for asset in stylesheets + bundles:
+            self.assertTrue(built(asset), asset)
+            theme |= set(SELECTOR_CLASS.findall(asset.read_text(encoding="utf-8")))
+        self.assertIn("md-nav", theme)
+        self.assertEqual(sorted(indexed & theme), [])
+
     def test_indexes_every_page_for_search(self):
-        indexes = [
-            (SITE / name, key)
-            for name, key in SEARCH_INDEXES
-            if (SITE / name).is_file()
-        ]
+        indexes = search_indexes()
         self.assertEqual(len(indexes), 1)
         path, key = indexes[0]
         entries = json.loads(path.read_text(encoding="utf-8"))[key]
