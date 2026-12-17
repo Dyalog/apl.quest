@@ -28,7 +28,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install Zensical
-        run: pip install -r CI/requirements-zensical.txt
+        run: pip install -r CI/requirements.txt
 
       - name: Build
         run: zensical build --clean
@@ -36,11 +36,35 @@ jobs:
       - name: Test the built site
         run: python -m unittest CI/test_site.py
 
-      # Kept when the tests fail, so the failing build can be inspected.
+      # Kept when the tests fail, so the failing build can be inspected;
+      # the deploy job runs only after a successful build.
       - name: Upload the built site
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && hashFiles('site/index.html') != '' }}
+        uses: actions/upload-pages-artifact@v5
         with:
-          name: site
           path: site
           retention-days: 14
+
+  deploy:
+    name: Deploy
+    needs: build
+    # Forks have Actions but no Pages site to deploy to.
+    if: >-
+      github.repository == 'Dyalog/apl.quest'
+      && github.event_name != 'pull_request'
+      && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
