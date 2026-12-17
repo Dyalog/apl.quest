@@ -1,2 +1,1 @@
-mkdocs==1.4.2
-mkdocs-material==9.0.3
+zensical==0.1.6
