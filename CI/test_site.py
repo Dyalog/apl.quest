@@ -35,6 +35,10 @@ FENCE = re.compile(r"^\s*(```|~~~)", re.MULTILINE)
 SEARCH_INDEXES = [("search.json", "items"), ("search/search_index.json", "docs")]
 
 URL_ATTRIBUTES = {"a": "href", "img": "src", "link": "href", "script": "src"}
+# Attributes that name an element for assistive technology.
+LABEL_ATTRIBUTES = ("aria-label", "title")
+# A video frame written as HTML inside a script, for click-to-load embeds.
+SCRIPTED_FRAME_TITLE = re.compile(r'<iframe\b[^>]*\btitle="([^"]*)"')
 
 VOID = {
     "area",
@@ -290,6 +294,25 @@ class BuiltSite(unittest.TestCase):
                     )
                 ]
                 self.assertEqual(len(links), 1)
+
+    def test_labels_elements_with_text_only(self):
+        # An accessible name is read out as text, so markup in it, such as
+        # the year span of a navigation title, is announced tag by tag.
+        for source in sources():
+            with self.subTest(page=str(source)):
+                root = document(source)
+                labels = [
+                    element.attrs[name]
+                    for element in root.iter()
+                    for name in LABEL_ATTRIBUTES
+                    if name in element.attrs
+                ]
+                labels += [
+                    title
+                    for script in elements(root, "script")
+                    for title in SCRIPTED_FRAME_TITLE.findall(script.own_text())
+                ]
+                self.assertEqual([label for label in labels if "<" in label], [])
 
     def test_uses_the_classic_theme_stylesheet(self):
         for source in sources():
