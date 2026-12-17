@@ -13,8 +13,8 @@
     {% if page.meta.image %}
       <meta property="og:image" content="{{ page.meta.image }}">
     {% endif %}
-    {% if page.meta.url %}
-      <meta property="og:url" content="{{ page.meta.url }}">
+    {% if page.canonical_url %}
+      <meta property="og:url" content="{{ page.canonical_url }}">
     {% endif %}
   {% endif %}
 

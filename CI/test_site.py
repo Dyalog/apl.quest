@@ -20,7 +20,7 @@ from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
-# The address the site is served at, from the custom domain Pages serves it on.
+# The site's public origin, as recorded in docs/CNAME.
 ORIGIN = "https://" + (DOCS / "CNAME").read_text(encoding="utf-8").strip() + "/"
 SITE = Path(os.environ.get("SITE_DIR", ROOT / "site")).resolve()
 CONFIG = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
@@ -233,7 +233,7 @@ class BuiltSite(unittest.TestCase):
     def test_emits_open_graph_tags_from_front_matter(self):
         for source in sources():
             meta = front_matter(source)
-            for key in ("title", "description", "image", "url"):
+            for key in ("title", "description", "image"):
                 with self.subTest(page=str(source), tag=f"og:{key}"):
                     contents = [
                         element.attrs.get("content")
@@ -243,9 +243,19 @@ class BuiltSite(unittest.TestCase):
                     ]
                     self.assertEqual(contents, [meta[key]])
 
+    def test_emits_the_page_url_as_the_open_graph_url(self):
+        for source in sources():
+            with self.subTest(page=str(source)):
+                contents = [
+                    element.attrs.get("content")
+                    for element in elements(document(source), "meta", property="og:url")
+                ]
+                self.assertEqual(contents, [ORIGIN + page_location(source)])
+
     def test_emits_one_canonical_link_to_the_page_url(self):
-        # Front matter url values have no trailing slash; the host redirects
-        # them to the directory URL, which is the address to index.
+        # The address to index is the directory URL each page is served at.
+        # Front matter url values lack its trailing slash, which the host
+        # redirects, or name addresses that do not exist.
         for source in sources():
             with self.subTest(page=str(source)):
                 hrefs = [
@@ -501,7 +511,7 @@ class BuiltSite(unittest.TestCase):
         self.assertTrue(sitemap.is_file())
         namespace = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
         locations = [
-            element.text.strip()
+            (element.text or "").strip()
             for element in ElementTree.parse(sitemap).iter(namespace + "loc")
         ]
         self.assertEqual(
