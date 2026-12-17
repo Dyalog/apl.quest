@@ -36,7 +36,9 @@ SEARCH_INDEXES = [("search.json", "items"), ("search/search_index.json", "docs")
 
 URL_ATTRIBUTES = {"a": "href", "img": "src", "link": "href", "script": "src"}
 # Attributes that name an element for assistive technology.
-LABEL_ATTRIBUTES = ("aria-label", "title")
+LABEL_ATTRIBUTES = ("alt", "aria-label", "title")
+# The start of an HTML tag, as opposed to a "<" in text such as "x < y".
+TAG = re.compile(r"</?[A-Za-z!]")
 # A video frame written as HTML inside a script, for click-to-load embeds.
 SCRIPTED_FRAME_TITLE = re.compile(r'<iframe\b[^>]*\btitle="([^"]*)"')
 
@@ -312,7 +314,7 @@ class BuiltSite(unittest.TestCase):
                     for script in elements(root, "script")
                     for title in SCRIPTED_FRAME_TITLE.findall(script.own_text())
                 ]
-                self.assertEqual([label for label in labels if "<" in label], [])
+                self.assertEqual([label for label in labels if TAG.search(label)], [])
 
     def test_uses_the_classic_theme_stylesheet(self):
         for source in sources():
