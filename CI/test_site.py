@@ -1,0 +1,499 @@
+"""Checks a built apl.quest site against its sources in docs/.
+
+Build the site, then run from the repository root:
+
+    zensical build --clean
+    python -m unittest CI/test_site.py
+
+SITE_DIR selects a different build directory (default: site/).
+"""
+
+import json
+import os
+import re
+import unittest
+from functools import cache
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.parse import unquote, urlsplit
+
+ROOT = Path(__file__).resolve().parent.parent
+DOCS = ROOT / "docs"
+SITE = Path(os.environ.get("SITE_DIR", ROOT / "site")).resolve()
+CONFIG = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+SITE_NAME = re.search(r"^site_name:\s*(.+?)\s*$", CONFIG, re.MULTILINE).group(1)
+NAV_SPANS = CONFIG.count("<span class=s>")
+
+SCRIPTS = ["dyalog-run.js", "lb.js", "matomo.js", "track-test-buttons.js"]
+
+FRONT_MATTER = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
+FIELD = re.compile(r'^(\w+):\s*"(.*)"\s*$', re.MULTILINE)
+FENCE = re.compile(r"^\s*(```|~~~)", re.MULTILINE)
+
+# Search index locations differ between generators: MkDocs writes
+# search/search_index.json with "docs", Zensical writes search.json with "items".
+SEARCH_INDEXES = [("search.json", "items"), ("search/search_index.json", "docs")]
+
+URL_ATTRIBUTES = {"a": "href", "img": "src", "link": "href", "script": "src"}
+
+VOID = {
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "source",
+    "track",
+    "wbr",
+}
+
+
+class Element:
+    def __init__(self, tag, attrs, parent):
+        self.tag = tag
+        self.attrs = {name: value or "" for name, value in attrs}
+        self.parent = parent
+        self.children = []
+
+    @property
+    def classes(self):
+        return self.attrs.get("class", "").split()
+
+    def iter(self):
+        yield self
+        for child in self.children:
+            if isinstance(child, Element):
+                yield from child.iter()
+
+    def ancestors(self):
+        node = self.parent
+        while node is not None:
+            yield node
+            node = node.parent
+
+    def own_text(self):
+        return "".join(child for child in self.children if isinstance(child, str))
+
+    def text(self):
+        return "".join(
+            child if isinstance(child, str) else child.text() for child in self.children
+        )
+
+
+class TreeBuilder(HTMLParser):
+    """Builds an Element tree; an end tag closes the nearest open match."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.root = Element("#document", [], None)
+        self.stack = [self.root]
+
+    def handle_starttag(self, tag, attrs):
+        element = Element(tag, attrs, self.stack[-1])
+        self.stack[-1].children.append(element)
+        if tag not in VOID:
+            self.stack.append(element)
+
+    def handle_startendtag(self, tag, attrs):
+        self.stack[-1].children.append(Element(tag, attrs, self.stack[-1]))
+
+    def handle_endtag(self, tag):
+        for depth in range(len(self.stack) - 1, 0, -1):
+            if self.stack[depth].tag == tag:
+                del self.stack[depth:]
+                return
+
+    def handle_data(self, data):
+        self.stack[-1].children.append(data)
+
+
+def visible(path):
+    """MkDocs and Zensical skip files inside dot-directories."""
+    return not any(part.startswith(".") for part in path.parts)
+
+
+def sources():
+    return sorted(
+        path.relative_to(DOCS)
+        for path in DOCS.rglob("*.md")
+        if visible(path.relative_to(DOCS))
+    )
+
+
+def static_files():
+    return sorted(
+        path.relative_to(DOCS)
+        for path in DOCS.rglob("*")
+        if path.is_file() and path.suffix != ".md" and visible(path.relative_to(DOCS))
+    )
+
+
+def page_path(source):
+    """docs/index.md is site/index.html; docs/2023/1.md is site/2023/1/index.html."""
+    stem = source.with_suffix("")
+    if stem.name == "index":
+        return SITE / stem.parent / "index.html"
+    return SITE / stem / "index.html"
+
+
+def page_location(source):
+    """The page's URL relative to the site root: '' or '2023/1/'."""
+    directory = page_path(source).parent.relative_to(SITE).as_posix()
+    return "" if directory == "." else directory + "/"
+
+
+@cache
+def markdown(source):
+    return (DOCS / source).read_text(encoding="utf-8")
+
+
+@cache
+def front_matter(source):
+    match = FRONT_MATTER.match(markdown(source))
+    return dict(FIELD.findall(match.group(1))) if match else {}
+
+
+def problem_sources():
+    return [source for source in sources() if "submitSolution" in markdown(source)]
+
+
+@cache
+def parse(path):
+    builder = TreeBuilder()
+    builder.feed(path.read_text(encoding="utf-8"))
+    builder.close()
+    return builder.root
+
+
+def document(source):
+    return parse(page_path(source))
+
+
+def elements(root, tag, **attrs):
+    return [
+        element
+        for element in root.iter()
+        if element.tag == tag
+        and all(element.attrs.get(name) == value for name, value in attrs.items())
+    ]
+
+
+def resolve(page, url):
+    """The built file a same-site URL in a page refers to, or None for other sites.
+
+    Root-absolute URLs resolve from the site root, relative URLs from the
+    page's directory; a directory resolves to its index.html.
+    """
+    parts = urlsplit(url)
+    if parts.scheme or parts.netloc or not parts.path:
+        return None
+    path = unquote(parts.path)
+    if path.startswith("/"):
+        target = SITE / path.lstrip("/")
+    else:
+        target = page.parent / path
+    target = target.resolve()
+    if target.is_dir():
+        target = target / "index.html"
+    return target
+
+
+def built(target):
+    return target is not None and target.is_relative_to(SITE) and target.is_file()
+
+
+HOME = Path("index.md")
+
+
+class BuiltSite(unittest.TestCase):
+    def test_builds_exactly_one_page_per_markdown_source(self):
+        expected = sorted(
+            str(page_path(source).relative_to(SITE)) for source in sources()
+        )
+        pages = sorted(str(path.relative_to(SITE)) for path in SITE.rglob("index.html"))
+        self.assertEqual(pages, expected)
+
+    def test_sets_the_html_title_from_front_matter(self):
+        for source in sources():
+            with self.subTest(page=str(source)):
+                titles = [
+                    element.text() for element in elements(document(source), "title")
+                ]
+                expected = f"{front_matter(source)['title']} - {SITE_NAME}"
+                self.assertEqual(titles, [expected])
+
+    def test_emits_open_graph_tags_from_front_matter(self):
+        for source in sources():
+            meta = front_matter(source)
+            for key in ("title", "description", "image", "url"):
+                with self.subTest(page=str(source), tag=f"og:{key}"):
+                    contents = [
+                        element.attrs.get("content")
+                        for element in elements(
+                            document(source), "meta", property=f"og:{key}"
+                        )
+                    ]
+                    self.assertEqual(contents, [meta[key]])
+
+    def test_emits_a_canonical_link_from_front_matter(self):
+        for source in sources():
+            with self.subTest(page=str(source)):
+                hrefs = [
+                    element.attrs.get("href")
+                    for element in elements(document(source), "link", rel="canonical")
+                ]
+                self.assertEqual(hrefs, [front_matter(source)["url"]])
+
+    def test_renders_html_in_navigation_titles_as_markup(self):
+        # Navigation titles appear in the sidebar and in the previous/next
+        # footer. Escaped markup inside attributes such as aria-label is not
+        # displayed, so only text nodes are checked.
+        for source in sources():
+            with self.subTest(page=str(source)):
+                in_navigation = [
+                    element
+                    for element in document(source).iter()
+                    if any(
+                        {"md-nav", "md-footer"} & set(ancestor.classes)
+                        for ancestor in element.ancestors()
+                    )
+                ]
+                spans = [
+                    element
+                    for element in in_navigation
+                    if element.tag == "span" and "s" in element.classes
+                ]
+                escaped = [
+                    element
+                    for element in in_navigation
+                    if "<span" in element.own_text()
+                ]
+                self.assertGreaterEqual(len(spans), NAV_SPANS)
+                self.assertEqual(escaped, [])
+
+    def test_renders_the_copyright_notice_as_markup(self):
+        for source in sources():
+            with self.subTest(page=str(source)):
+                links = [
+                    element
+                    for element in elements(
+                        document(source), "a", href="https://dyalog.com"
+                    )
+                    if any(
+                        "md-copyright" in ancestor.classes
+                        for ancestor in element.ancestors()
+                    )
+                ]
+                self.assertEqual(len(links), 1)
+
+    def test_uses_the_classic_theme_stylesheet(self):
+        for source in sources():
+            with self.subTest(page=str(source)):
+                classic = [
+                    resolve(page_path(source), element.attrs.get("href"))
+                    for element in elements(document(source), "link", rel="stylesheet")
+                    if re.search(
+                        r"assets/stylesheets/classic/main\b", element.attrs.get("href")
+                    )
+                ]
+                self.assertEqual(len(classic), 1)
+                self.assertTrue(built(classic[0]), classic[0])
+
+    def test_links_the_site_stylesheet_on_every_page(self):
+        for source in sources():
+            with self.subTest(page=str(source)):
+                linked = {
+                    resolve(page_path(source), element.attrs.get("href"))
+                    for element in elements(document(source), "link", rel="stylesheet")
+                }
+                self.assertIn(SITE / "css" / "main.css", linked)
+
+    def test_loads_the_site_scripts_on_every_page(self):
+        for source in sources():
+            loaded = {
+                resolve(page_path(source), element.attrs["src"])
+                for element in elements(document(source), "script")
+                if "src" in element.attrs
+            }
+            for script in SCRIPTS:
+                with self.subTest(page=str(source), script=script):
+                    self.assertIn(SITE / "scripts" / script, loaded)
+
+    def test_requests_no_google_fonts(self):
+        for source in sources():
+            with self.subTest(page=str(source)):
+                self.assertNotRegex(
+                    page_path(source).read_text(encoding="utf-8"),
+                    r"fonts\.(googleapis|gstatic)\.com",
+                )
+
+    def test_applies_the_custom_primary_colour_with_light_and_dark_toggles(self):
+        for source in sources():
+            with self.subTest(page=str(source)):
+                bodies = elements(document(source), "body")
+                toggles = [
+                    element
+                    for element in elements(document(source), "input")
+                    if "data-md-color-scheme" in element.attrs
+                ]
+                self.assertEqual(len(bodies), 1)
+                self.assertEqual(bodies[0].attrs.get("data-md-color-primary"), "custom")
+                self.assertEqual(
+                    [toggle.attrs["data-md-color-scheme"] for toggle in toggles],
+                    ["light", "slate"],
+                )
+                self.assertEqual(
+                    {toggle.attrs.get("data-md-color-primary") for toggle in toggles},
+                    {"custom"},
+                )
+
+    def test_enables_instant_navigation(self):
+        for source in sources():
+            with self.subTest(page=str(source)):
+                configs = elements(document(source), "script", id="__config")
+                self.assertEqual(len(configs), 1)
+                self.assertIn(
+                    "navigation.instant", json.loads(configs[0].text())["features"]
+                )
+
+    def test_keeps_the_test_harness_on_every_problem_page(self):
+        problems = problem_sources()
+        self.assertGreater(len(problems), 0)
+        for source in problems:
+            with self.subTest(page=str(source)):
+                root = document(source)
+                inputs = elements(root, "input", id="p_Input")
+                outputs = [
+                    element
+                    for element in root.iter()
+                    if element.attrs.get("id") == "p_Output"
+                ]
+                buttons = [
+                    element
+                    for element in elements(root, "button")
+                    if "submitSolution" in element.attrs.get("onclick", "")
+                ]
+                # Instant navigation re-runs only the scripts inside the
+                # container component, so testCases must be defined there to
+                # follow the reader from problem to problem.
+                scripts = [
+                    element
+                    for element in elements(root, "script")
+                    if "src" not in element.attrs
+                    and re.search(r"\btestCases\s*=", element.text())
+                    and any(
+                        ancestor.attrs.get("data-md-component") == "container"
+                        for ancestor in element.ancestors()
+                    )
+                ]
+                self.assertEqual(len(inputs), 1)
+                self.assertEqual(len(outputs), 1)
+                self.assertEqual(len(buttons), 1)
+                self.assertEqual(len(scripts), 1)
+
+    def test_resolves_every_same_site_url_to_a_built_file(self):
+        for source in sources():
+            page = page_path(source)
+            urls = [
+                element.attrs[URL_ATTRIBUTES[element.tag]]
+                for element in document(source).iter()
+                if URL_ATTRIBUTES.get(element.tag) in element.attrs
+            ]
+            for url in urls:
+                target = resolve(page, url)
+                if target is None:
+                    continue
+                with self.subTest(page=str(source), url=url):
+                    self.assertTrue(built(target), target)
+
+    def test_renders_fenced_code_blocks_without_syntax_highlighting(self):
+        fenced = [source for source in sources() if FENCE.search(markdown(source))]
+        self.assertGreater(len(fenced), 0)
+        for source in fenced:
+            with self.subTest(page=str(source)):
+                blocks = [
+                    element
+                    for element in elements(document(source), "code")
+                    if element.parent.tag == "pre"
+                ]
+                highlighted = [
+                    block
+                    for block in blocks
+                    if any(isinstance(child, Element) for child in block.children)
+                ]
+                self.assertGreater(len(blocks), 0)
+                self.assertEqual(highlighted, [])
+
+    def test_never_nests_a_code_block_inside_a_paragraph(self):
+        # <pre> cannot appear inside <p>: browsers end the paragraph at the
+        # block and turn its closing tag into an empty paragraph.
+        for source in sources():
+            with self.subTest(page=str(source)):
+                nested = [
+                    element
+                    for element in elements(document(source), "pre")
+                    if any(ancestor.tag == "p" for ancestor in element.ancestors())
+                ]
+                self.assertEqual(nested, [])
+
+    def test_ships_a_theme_bundle_that_exposes_the_alert_subject(self):
+        bundles = [
+            resolve(page_path(HOME), element.attrs["src"])
+            for element in elements(document(HOME), "script")
+            if re.search(
+                r"/javascripts/bundle\b[^/]*\.js$", element.attrs.get("src", "")
+            )
+        ]
+        self.assertEqual(len(bundles), 1)
+        self.assertTrue(built(bundles[0]), bundles[0])
+        self.assertRegex(
+            bundles[0].read_text(encoding="utf-8"), r"\bwindow\.alert\$\s*="
+        )
+
+    def test_indexes_every_page_for_search(self):
+        indexes = [
+            (SITE / name, key)
+            for name, key in SEARCH_INDEXES
+            if (SITE / name).is_file()
+        ]
+        self.assertEqual(len(indexes), 1)
+        path, key = indexes[0]
+        entries = json.loads(path.read_text(encoding="utf-8"))[key]
+        locations = {entry["location"].split("#")[0] for entry in entries}
+        self.assertEqual(locations, {page_location(source) for source in sources()})
+
+    def test_copies_every_static_file_unchanged(self):
+        for path in static_files():
+            with self.subTest(file=str(path)):
+                target = SITE / path
+                self.assertTrue(target.is_file())
+                self.assertEqual(target.read_bytes(), (DOCS / path).read_bytes())
+
+    def test_serves_a_404_page_whose_urls_resolve_at_any_depth(self):
+        # The host serves 404.html in place of any missing URL, so its
+        # same-site URLs must not depend on the requested path.
+        page = SITE / "404.html"
+        self.assertTrue(page.is_file())
+        urls = [
+            element.attrs[URL_ATTRIBUTES[element.tag]]
+            for element in parse(page).iter()
+            if URL_ATTRIBUTES.get(element.tag) in element.attrs
+        ]
+        local = [url for url in urls if resolve(page, url) is not None]
+        self.assertGreater(len(local), 0)
+        for url in local:
+            with self.subTest(url=url):
+                self.assertTrue(url.startswith("/"))
+                self.assertTrue(built(resolve(page, url)), url)
+
+    def test_produces_a_sitemap(self):
+        self.assertTrue((SITE / "sitemap.xml").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

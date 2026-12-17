@@ -1,0 +1,46 @@
+name: Site
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Install Zensical
+        run: pip install -r CI/requirements-zensical.txt
+
+      - name: Build
+        run: zensical build --clean
+
+      - name: Test the built site
+        run: python -m unittest CI/test_site.py
+
+      # Kept when the tests fail, so the failing build can be inspected.
+      - name: Upload the built site
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: site
+          path: site
+          retention-days: 14

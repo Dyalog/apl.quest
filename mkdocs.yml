@@ -11,6 +11,9 @@ theme:
     - navigation.instant
     - navigation.footer
   name: material
+  # Zensical's default variant is modern; docs/css/main.css and
+  # docs/scripts/lb.js are written against the Material look and markup.
+  variant: classic
   custom_dir: overrides
   font: false
   palette:
@@ -46,6 +49,11 @@ plugins:
 markdown_extensions:
     - admonition
     - pymdownx.details
+    # Zensical always renders fences with pymdownx.superfences, which
+    # highlights them with Pygments unless told otherwise. Fenced APL
+    # examples are shown as plain text.
+    - pymdownx.highlight:
+        use_pygments: false
     - meta
     - toc:
         toc_depth : "1-1"
