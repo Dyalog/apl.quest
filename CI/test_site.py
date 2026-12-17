@@ -16,9 +16,12 @@ from functools import cache
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
+# The address the site is served at, from the custom domain Pages serves it on.
+ORIGIN = "https://" + (DOCS / "CNAME").read_text(encoding="utf-8").strip() + "/"
 SITE = Path(os.environ.get("SITE_DIR", ROOT / "site")).resolve()
 CONFIG = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
 SITE_NAME = re.search(r"^site_name:\s*(.+?)\s*$", CONFIG, re.MULTILINE).group(1)
@@ -240,14 +243,16 @@ class BuiltSite(unittest.TestCase):
                     ]
                     self.assertEqual(contents, [meta[key]])
 
-    def test_emits_a_canonical_link_from_front_matter(self):
+    def test_emits_one_canonical_link_to_the_page_url(self):
+        # Front matter url values have no trailing slash; the host redirects
+        # them to the directory URL, which is the address to index.
         for source in sources():
             with self.subTest(page=str(source)):
                 hrefs = [
                     element.attrs.get("href")
                     for element in elements(document(source), "link", rel="canonical")
                 ]
-                self.assertEqual(hrefs, [front_matter(source)["url"]])
+                self.assertEqual(hrefs, [ORIGIN + page_location(source)])
 
     def test_renders_html_in_navigation_titles_as_markup(self):
         # Navigation titles appear in the sidebar and in the previous/next
@@ -491,8 +496,18 @@ class BuiltSite(unittest.TestCase):
                 self.assertTrue(url.startswith("/"))
                 self.assertTrue(built(resolve(page, url)), url)
 
-    def test_produces_a_sitemap(self):
-        self.assertTrue((SITE / "sitemap.xml").is_file())
+    def test_lists_every_page_in_the_sitemap_by_its_url(self):
+        sitemap = SITE / "sitemap.xml"
+        self.assertTrue(sitemap.is_file())
+        namespace = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+        locations = [
+            element.text.strip()
+            for element in ElementTree.parse(sitemap).iter(namespace + "loc")
+        ]
+        self.assertEqual(
+            sorted(locations),
+            sorted(ORIGIN + page_location(source) for source in sources()),
+        )
 
 
 if __name__ == "__main__":
