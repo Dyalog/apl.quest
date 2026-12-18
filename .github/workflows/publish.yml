@@ -36,6 +36,11 @@ jobs:
       - name: Test the built site
         run: python -m unittest CI/test_site.py
 
+      # Independent of the build, so it reports even when the build fails.
+      - name: Test the site scripts
+        if: ${{ !cancelled() }}
+        run: node --test CI/test_scripts.mjs
+
       # Kept when the tests fail, so the failing build can be inspected;
       # the deploy job runs only after a successful build.
       - name: Upload the built site
