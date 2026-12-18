@@ -86,11 +86,15 @@ class FakeElement extends FakeNode {
 const element = (tag, classes, ...children) => new FakeElement(tag, classes, ...children);
 
 // A problem page's content: the test harness with its Test button, and a
-// primary button outside it.
+// button styled the same way outside it.
 function problemPage() {
-  const test = element("button", ["md-button", "md-button--primary"]);
-  const chat = element("a", ["md-button", "md-button--primary"]);
-  return { content: [element("div", ["pdiv"], test), chat], test, chat };
+  const testButton = element("button", ["md-button", "md-button--primary"]);
+  const otherButton = element("button", ["md-button", "md-button--primary"]);
+  return {
+    content: [element("div", ["pdiv"], testButton), otherButton],
+    testButton,
+    otherButton,
+  };
 }
 
 function site(script) {
@@ -150,7 +154,7 @@ test("reports a Test click on the first page of a visit", () => {
   const visit = site("track-test-buttons.js");
   const first = problemPage();
   visit.load(first, "APL Quest 2023-1", "/2023/1/");
-  first.test.click();
+  first.testButton.click();
   assert.deepEqual(visit.events, [event("APL Quest 2023-1", "/2023/1/")]);
 });
 
@@ -159,7 +163,7 @@ test("reports a Test click on a page reached by instant navigation", () => {
   visit.load(problemPage(), "APL Quest 2023-1", "/2023/1/");
   const second = problemPage();
   visit.navigate(second, "APL Quest 2023-2", "/2023/2/");
-  second.test.click();
+  second.testButton.click();
   assert.deepEqual(visit.events, [event("APL Quest 2023-2", "/2023/2/")]);
 });
 
@@ -169,7 +173,7 @@ test("reports each Test click once after several navigations", () => {
   visit.navigate(problemPage(), "APL Quest 2023-2", "/2023/2/");
   const third = problemPage();
   visit.navigate(third, "APL Quest 2023-3", "/2023/3/");
-  third.test.click();
+  third.testButton.click();
   assert.deepEqual(visit.events, [event("APL Quest 2023-3", "/2023/3/")]);
 });
 
@@ -177,6 +181,6 @@ test("ignores primary buttons outside the test harness", () => {
   const visit = site("track-test-buttons.js");
   const first = problemPage();
   visit.load(first, "APL Quest 2023-1", "/2023/1/");
-  first.chat.click();
+  first.otherButton.click();
   assert.deepEqual(visit.events, []);
 });
