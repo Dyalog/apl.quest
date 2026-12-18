@@ -16,9 +16,12 @@ from functools import cache
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
+from xml.etree import ElementTree
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
+# The site's public origin, as recorded in docs/CNAME.
+ORIGIN = "https://" + (DOCS / "CNAME").read_text(encoding="utf-8").strip() + "/"
 SITE = Path(os.environ.get("SITE_DIR", ROOT / "site")).resolve()
 CONFIG = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
 SITE_NAME = re.search(r"^site_name:\s*(.+?)\s*$", CONFIG, re.MULTILINE).group(1)
@@ -275,7 +278,7 @@ class BuiltSite(unittest.TestCase):
     def test_emits_open_graph_tags_from_front_matter(self):
         for source in sources():
             meta = front_matter(source)
-            for key in ("title", "description", "image", "url"):
+            for key in ("title", "description", "image"):
                 with self.subTest(page=str(source), tag=f"og:{key}"):
                     contents = [
                         element.attrs.get("content")
@@ -285,14 +288,26 @@ class BuiltSite(unittest.TestCase):
                     ]
                     self.assertEqual(contents, [meta[key]])
 
-    def test_emits_a_canonical_link_from_front_matter(self):
+    def test_emits_the_page_url_as_the_open_graph_url(self):
+        for source in sources():
+            with self.subTest(page=str(source)):
+                contents = [
+                    element.attrs.get("content")
+                    for element in elements(document(source), "meta", property="og:url")
+                ]
+                self.assertEqual(contents, [ORIGIN + page_location(source)])
+
+    def test_emits_one_canonical_link_to_the_page_url(self):
+        # The address to index is the directory URL each page is served at.
+        # Front matter url values lack its trailing slash, which the host
+        # redirects, or name addresses that do not exist.
         for source in sources():
             with self.subTest(page=str(source)):
                 hrefs = [
                     element.attrs.get("href")
                     for element in elements(document(source), "link", rel="canonical")
                 ]
-                self.assertEqual(hrefs, [front_matter(source)["url"]])
+                self.assertEqual(hrefs, [ORIGIN + page_location(source)])
 
     def test_renders_html_in_navigation_titles_as_markup(self):
         # Navigation titles appear in the sidebar and in the previous/next
@@ -554,8 +569,18 @@ class BuiltSite(unittest.TestCase):
                 self.assertTrue(url.startswith("/"))
                 self.assertTrue(built(resolve(page, url)), url)
 
-    def test_produces_a_sitemap(self):
-        self.assertTrue((SITE / "sitemap.xml").is_file())
+    def test_lists_every_page_in_the_sitemap_by_its_url(self):
+        sitemap = SITE / "sitemap.xml"
+        self.assertTrue(sitemap.is_file())
+        namespace = "{http://www.sitemaps.org/schemas/sitemap/0.9}"
+        locations = [
+            (element.text or "").strip()
+            for element in ElementTree.parse(sitemap).iter(namespace + "loc")
+        ]
+        self.assertEqual(
+            sorted(locations),
+            sorted(ORIGIN + page_location(source) for source in sources()),
+        )
 
 
 if __name__ == "__main__":
