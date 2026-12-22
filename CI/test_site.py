@@ -5,9 +5,12 @@ Build the site, then run from the repository root:
     zensical build --clean
     python -m unittest CI/test_site.py
 
-SITE_DIR selects a different build directory (default: site/).
+SITE_DIR selects a different build directory (default: site/). Run the
+tests with the Python that has Zensical installed: the colour-mode toggles
+are compared with the icons of its theme.
 """
 
+import importlib.util
 import json
 import os
 import re
@@ -30,6 +33,20 @@ YEAR_CLASS = "yr"
 NAV_SPANS = CONFIG.count(f"<span class={YEAR_CLASS}>")
 
 SCRIPTS = ["dyalog-run.js", "lb.js", "matomo.js", "track-test-buttons.js"]
+
+# Zensical's default colour modes, as `zensical new` writes them, in toggle
+# order: each mode's media query, its toggle's name (naming the mode that a
+# click switches to) and the theme icon the toggle shows.
+COLOUR_MODES = [
+    ("(prefers-color-scheme)", "Switch to light mode", "lucide/sun-moon"),
+    ("(prefers-color-scheme: light)", "Switch to dark mode", "lucide/sun"),
+    ("(prefers-color-scheme: dark)", "Switch to system preference", "lucide/moon"),
+]
+# The scheme of each mode that sets one; the system mode follows the reader's.
+COLOUR_SCHEMES = {
+    "(prefers-color-scheme: light)": "default",
+    "(prefers-color-scheme: dark)": "slate",
+}
 
 FRONT_MATTER = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
 FIELD = re.compile(r'^(\w+):\s*"(.*)"\s*$', re.MULTILINE)
@@ -257,6 +274,36 @@ def theme_bundles():
     ]
 
 
+def colour_toggles(root):
+    return [
+        element
+        for element in elements(root, "input")
+        if "data-md-color-media" in element.attrs
+    ]
+
+
+def drawing(root):
+    """An SVG's drawing: its descendants' tags and attributes, in order."""
+    svgs = elements(root, "svg")
+    if len(svgs) != 1:
+        return None
+    return [
+        (element.tag, sorted(element.attrs.items()))
+        for element in svgs[0].iter()
+        if element is not svgs[0]
+    ]
+
+
+@cache
+def theme_icon(name):
+    """The drawing of an icon shipped with the installed Zensical theme."""
+    theme = importlib.util.find_spec("zensical_ui")
+    if theme is None:
+        raise RuntimeError("the Zensical theme (zensical_ui) is not installed")
+    icons = Path(theme.submodule_search_locations[0]) / "templates" / ".icons"
+    return drawing(parse(icons / f"{name}.svg"))
+
+
 def theme_scripts():
     """Every script in the theme bundle's directory tree, workers included."""
     return sorted(
@@ -417,25 +464,57 @@ class BuiltSite(unittest.TestCase):
                     r"fonts\.(googleapis|gstatic)\.com",
                 )
 
-    def test_applies_the_custom_primary_colour_with_light_and_dark_toggles(self):
+    def test_offers_the_system_light_and_dark_colour_modes(self):
         for source in sources():
             with self.subTest(page=str(source)):
-                bodies = elements(document(source), "body")
-                toggles = [
-                    element
-                    for element in elements(document(source), "input")
-                    if "data-md-color-scheme" in element.attrs
-                ]
+                toggles = colour_toggles(document(source))
+                self.assertEqual(
+                    [
+                        (
+                            toggle.attrs["data-md-color-media"],
+                            toggle.attrs.get("aria-label"),
+                        )
+                        for toggle in toggles
+                    ],
+                    [(media, name) for media, name, _ in COLOUR_MODES],
+                )
+                self.assertEqual(
+                    {
+                        toggle.attrs["data-md-color-media"]: toggle.attrs.get(
+                            "data-md-color-scheme"
+                        )
+                        for toggle in toggles
+                        if toggle.attrs["data-md-color-media"] in COLOUR_SCHEMES
+                    },
+                    COLOUR_SCHEMES,
+                )
+
+    def test_shows_the_theme_icon_of_each_colour_mode_on_its_toggle(self):
+        for source in sources():
+            with self.subTest(page=str(source)):
+                labels = {
+                    element.attrs.get("title"): drawing(element)
+                    for element in elements(document(source), "label")
+                    if element.attrs.get("for", "").startswith("__palette_")
+                }
+                self.assertEqual(
+                    labels, {name: theme_icon(icon) for _, name, icon in COLOUR_MODES}
+                )
+
+    def test_applies_the_custom_colours_in_every_colour_mode(self):
+        for source in sources():
+            with self.subTest(page=str(source)):
+                root = document(source)
+                bodies = elements(root, "body")
                 self.assertEqual(len(bodies), 1)
-                self.assertEqual(bodies[0].attrs.get("data-md-color-primary"), "custom")
-                self.assertEqual(
-                    [toggle.attrs["data-md-color-scheme"] for toggle in toggles],
-                    ["light", "slate"],
-                )
-                self.assertEqual(
-                    {toggle.attrs.get("data-md-color-primary") for toggle in toggles},
-                    {"custom"},
-                )
+                for element in [*bodies, *colour_toggles(root)]:
+                    self.assertEqual(
+                        (
+                            element.attrs.get("data-md-color-primary"),
+                            element.attrs.get("data-md-color-accent"),
+                        ),
+                        ("custom", "custom"),
+                    )
 
     def test_enables_instant_navigation(self):
         for source in sources():
