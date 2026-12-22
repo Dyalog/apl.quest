@@ -26,7 +26,9 @@ code,
 .ngn_lb,
 .md-typeset code,
 .md-typeset a:hover code,
-#p_Input {
+#p_Input,
+.APL,
+.language-APL {
   font-size: 1em;
   -webkit-text-stroke:.05ex;
   line-height:1.1em!important;
@@ -34,7 +36,7 @@ code,
   background-color: unset;
 }
 
-.ngn_lb, #p_Input {
+.ngn_lb, #p_Input, .APL, .language-APL {
     font-family: SAX2;
 }
 
