@@ -111,6 +111,11 @@ ANSWER_FIELD_BACKGROUND = ("#eceff4", "#3b4252")
 # Nord's colours for highlighting text, light then dark: nord5 in bright
 # designs and nord2 in dark ones.
 MARK_COLOUR = ("#e5e9f0", "#434c5e")
+# Classes that mark text as APL, which is shown in the code font.
+APL_CLASSES = {"APL", "language-APL"}
+CODE_FONT = "SAX2"
+# Elements that the theme sets in the code font.
+CODE_ELEMENTS = {"code", "kbd", "pre"}
 # Selectors that set each colour scheme's custom properties in main.css.
 SCHEME_SCOPES = {
     "light": [":root > *"],
@@ -351,6 +356,22 @@ def scheme_property(name, scheme):
         if set(selectors) & set(SCHEME_SCOPES[scheme]):
             value = declarations.get(name, value)
     return value and value.lower()
+
+
+def code_font_classes():
+    """The classes to which docs/css/main.css gives the code font."""
+    classes = set()
+    for selectors, declarations in stylesheet_rules(DOCS / "css" / "main.css"):
+        family = declarations.get("font-family", "").split(",")[0].strip(" \"'")
+        if family == CODE_FONT:
+            classes |= {s[1:] for s in selectors if re.fullmatch(r"\.[\w-]+", s)}
+    return classes
+
+
+def in_code_element(element):
+    """Whether an element is, contains or is inside a code element."""
+    related = [element, *element.ancestors(), *element.iter()]
+    return any(other.tag in CODE_ELEMENTS for other in related)
 
 
 def search_indexes():
@@ -759,6 +780,19 @@ class BuiltSite(unittest.TestCase):
                     scheme_property("--md-typeset-mark-color", scheme),
                     MARK_COLOUR[index],
                 )
+
+    def test_shows_every_apl_snippet_in_the_code_font(self):
+        in_code_font = code_font_classes()
+        for source in sources():
+            with self.subTest(page=str(source)):
+                plain = [
+                    element.text()
+                    for element in document(source).iter()
+                    if APL_CLASSES & set(element.classes)
+                    and not in_code_element(element)
+                    and not in_code_font & set(element.classes)
+                ]
+                self.assertEqual(plain, [])
 
     def test_never_nests_a_code_block_inside_a_paragraph(self):
         # <pre> cannot appear inside <p>: browsers end the paragraph at the
