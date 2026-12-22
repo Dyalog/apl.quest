@@ -50,7 +50,6 @@ COLOUR_SCHEMES = {
 
 FRONT_MATTER = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n", re.DOTALL)
 FIELD = re.compile(r'^(\w+):\s*"(.*)"\s*$', re.MULTILINE)
-FENCE = re.compile(r"^\s*(```|~~~)", re.MULTILINE)
 MARKUP_CLASS = re.compile(r"""\bclass=(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))""")
 # A class name in selector position: followed by "{" before any ";", "{" or
 # "}". The character before the dot rules out property access, spread and
@@ -69,6 +68,54 @@ LABEL_ATTRIBUTES = ("alt", "aria-label", "title")
 TAG = re.compile(r"</?[A-Za-z!]")
 # A video frame written as HTML inside a script, for click-to-load embeds.
 SCRIPTED_FRAME_TITLE = re.compile(r'<iframe\b[^>]*\btitle="([^"]*)"')
+
+# A line of APL input, indented by six spaces as in a session; every other
+# line of an example is output.
+INPUT_LINE = re.compile(r"^ {6}\S")
+# The class of code blocks that Pygments colours as APL.
+APL_BLOCK = "language-APL"
+# Lines that start at six spaces without being APL input.
+NOT_INPUT = {
+    "2015/10.md": ["      1 8 28 56 70 56 28 8 1"],  # a row of Pascal's triangle
+    "2022/5.md": ["      ⎕⎕⎕⎕"],  # a row of the staircase
+    "2023/6.md": ["      key1=value1;key2=value2"],  # the data format
+}
+# Colours of the APL lexer's token classes, light then dark, from the Nord
+# scheme of Ride, Dyalog's IDE (src/prf_col.js in Dyalog/ride), by its token
+# groups. Frost and Aurora are the same in both modes, as Nord prescribes;
+# plain text and names use Polar Night in light mode, as in Nord's bright
+# designs.
+PLAIN = ("#2e3440", "#eceff4")
+APL_TOKEN_COLOURS = {
+    "o": ("#81a1c1", "#81a1c1"),  # primitive functions (Ride: fn)
+    "na": ("#88c0d0", "#88c0d0"),  # primitive operators (op1)
+    "kd": ("#88c0d0", "#88c0d0"),  # ← and → (asgn)
+    "kt": ("#5e81ac", "#5e81ac"),  # { } (cubr)
+    "sr": ("#81a1c1", "#81a1c1"),  # [ ] and ; (sqbr, semi)
+    "m": ("#b48ead", "#b48ead"),  # numbers (num)
+    "no": ("#b48ead", "#b48ead"),  # ⍬ (zld)
+    "s1": ("#a3be8c", "#a3be8c"),  # 'text' (str)
+    "s2": ("#a3be8c", "#a3be8c"),  # "text" (str)
+    "nf": ("#ebcb8b", "#ebcb8b"),  # ⎕ names (quad)
+    "vg": ("#ebcb8b", "#ebcb8b"),  # ⎕ and ⍞ (quad)
+    "nv": ("#434c5e", "#d8dee9"),  # names (var)
+    "c1": ("#616e88", "#616e88"),  # comments (com)
+    "p": PLAIN,  # ( ) and ⋄ (par)
+    "bp": PLAIN,  # ⍺ ⍵ ∇ and : (dfn)
+}
+# Page and answer field backgrounds, light then dark: white for the most
+# contrast with Nord's colours in light mode, and Nord's base (nord0) and
+# elevated (nord1) shades in dark mode.
+PAGE_BACKGROUND = ("#ffffff", "#2e3440")
+ANSWER_FIELD_BACKGROUND = ("#eceff4", "#3b4252")
+# Nord's colours for highlighting text, light then dark: nord5 in bright
+# designs and nord2 in dark ones.
+MARK_COLOUR = ("#e5e9f0", "#434c5e")
+# Selectors that set each colour scheme's custom properties in main.css.
+SCHEME_SCOPES = {
+    "light": [":root > *"],
+    "dark": [":root > *", '[data-md-color-scheme="slate"]'],
+}
 
 VOID = {
     "area",
@@ -250,6 +297,60 @@ def markup_classes(html):
         for groups in MARKUP_CLASS.findall(html)
         for name in "".join(groups).split()
     }
+
+
+def code_lines(root):
+    """(coloured, line) for each line of each code block, coloured meaning
+    inside a block that Pygments coloured as APL."""
+    for pre in elements(root, "pre"):
+        coloured = any(APL_BLOCK in ancestor.classes for ancestor in pre.ancestors())
+        for line in pre.text().removesuffix("\n").split("\n"):
+            yield coloured, line
+
+
+def stylesheet_rules(path):
+    """(selectors, declarations) for each rule of a stylesheet, in order."""
+    css = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
+    for selectors, body in re.findall(r"([^{}]*)\{([^{}]*)\}", css):
+        declarations = {}
+        for declaration in body.split(";"):
+            name, colon, value = declaration.partition(":")
+            if colon:
+                declarations[name.strip()] = value.strip()
+        yield [selector.strip() for selector in selectors.split(",")], declarations
+
+
+def site_value(selector, prop, scheme):
+    """The value that docs/css/main.css gives a property of a selector in a
+    colour scheme, following custom properties.
+
+    Rules for the selector apply in both schemes, and rules for it within the
+    slate scheme override them in dark mode. Custom properties are set on
+    `:root > *` for every scheme and on the slate scheme for dark mode. Of
+    equally specific rules, the last wins.
+    """
+    rules = list(stylesheet_rules(DOCS / "css" / "main.css"))
+    targets = [selector]
+    if scheme == "dark":
+        targets.append(f'[data-md-color-scheme="slate"] {selector}')
+    value = None
+    for target in targets:
+        for selectors, declarations in rules:
+            if target in selectors and prop in declarations:
+                value = declarations[prop]
+    variable = re.fullmatch(r"var\((--[\w-]+)\)", value or "")
+    if variable:
+        value = scheme_property(variable.group(1), scheme)
+    return value and value.lower()
+
+
+def scheme_property(name, scheme):
+    """The value docs/css/main.css gives a custom property in a scheme."""
+    value = None
+    for selectors, declarations in stylesheet_rules(DOCS / "css" / "main.css"):
+        if set(selectors) & set(SCHEME_SCOPES[scheme]):
+            value = declarations.get(name, value)
+    return value and value.lower()
 
 
 def search_indexes():
@@ -575,23 +676,89 @@ class BuiltSite(unittest.TestCase):
                 with self.subTest(page=str(source), url=url):
                     self.assertTrue(built(target), target)
 
-    def test_renders_fenced_code_blocks_without_syntax_highlighting(self):
-        fenced = [source for source in sources() if FENCE.search(markdown(source))]
-        self.assertGreater(len(fenced), 0)
-        for source in fenced:
+    def test_indents_every_call_of_your_function_by_six_spaces(self):
+        for source in sources():
             with self.subTest(page=str(source)):
-                blocks = [
-                    element
-                    for element in elements(document(source), "code")
-                    if element.parent.tag == "pre"
+                misplaced = [
+                    line
+                    for _, line in code_lines(document(source))
+                    if "your_function" in line and not INPUT_LINE.match(line)
                 ]
-                highlighted = [
-                    block
-                    for block in blocks
-                    if any(isinstance(child, Element) for child in block.children)
+                self.assertEqual(misplaced, [])
+
+    def test_colours_every_line_of_apl_input(self):
+        for source in sources():
+            with self.subTest(page=str(source)):
+                exempt = NOT_INPUT.get(source.as_posix(), [])
+                plain = [
+                    line
+                    for coloured, line in code_lines(document(source))
+                    if INPUT_LINE.match(line)
+                    and line.rstrip() not in exempt
+                    and not coloured
                 ]
-                self.assertGreater(len(blocks), 0)
-                self.assertEqual(highlighted, [])
+                self.assertEqual(plain, [])
+
+    def test_leaves_every_other_line_of_code_uncoloured(self):
+        for source in sources():
+            with self.subTest(page=str(source)):
+                exempt = NOT_INPUT.get(source.as_posix(), [])
+                coloured = [
+                    line
+                    for coloured, line in code_lines(document(source))
+                    if coloured
+                    and line.strip()
+                    and (not INPUT_LINE.match(line) or line.rstrip() in exempt)
+                ]
+                self.assertEqual(coloured, [])
+
+    def test_recognises_every_token_of_apl_input(self):
+        for source in sources():
+            with self.subTest(page=str(source)):
+                errors = [
+                    element.text()
+                    for element in elements(document(source), "span")
+                    if "err" in element.classes
+                    and any(APL_BLOCK in a.classes for a in element.ancestors())
+                ]
+                self.assertEqual(errors, [])
+
+    def test_colours_each_kind_of_apl_token_in_nord_colours(self):
+        for scheme, index in (("light", 0), ("dark", 1)):
+            with self.subTest(scheme=scheme, token="plain text"):
+                self.assertEqual(
+                    scheme_property("--md-code-fg-color", scheme), PLAIN[index]
+                )
+            for token, colours in APL_TOKEN_COLOURS.items():
+                with self.subTest(scheme=scheme, token=token):
+                    self.assertEqual(
+                        site_value(f".{APL_BLOCK} .{token}", "color", scheme),
+                        colours[index],
+                    )
+
+    def test_shows_pages_on_white_in_light_mode_and_on_nord0_in_dark_mode(self):
+        for scheme, index in (("light", 0), ("dark", 1)):
+            with self.subTest(scheme=scheme):
+                self.assertEqual(
+                    scheme_property("--md-default-bg-color", scheme),
+                    PAGE_BACKGROUND[index],
+                )
+
+    def test_shows_the_answer_field_on_nord_backgrounds(self):
+        for scheme, index in (("light", 0), ("dark", 1)):
+            with self.subTest(scheme=scheme):
+                self.assertEqual(
+                    site_value("#p_Input", "background", scheme),
+                    ANSWER_FIELD_BACKGROUND[index],
+                )
+
+    def test_marks_text_in_nords_highlighting_colours(self):
+        for scheme, index in (("light", 0), ("dark", 1)):
+            with self.subTest(scheme=scheme):
+                self.assertEqual(
+                    scheme_property("--md-typeset-mark-color", scheme),
+                    MARK_COLOUR[index],
+                )
 
     def test_never_nests_a_code_block_inside_a_paragraph(self):
         # <pre> cannot appear inside <p>: browsers end the paragraph at the

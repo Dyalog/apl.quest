@@ -51,11 +51,14 @@ extra_javascript:
   - scripts/track-test-buttons.js
 
 markdown_extensions:
-    # Zensical always renders fences with pymdownx.superfences, which
-    # highlights them with Pygments unless told otherwise. Fenced APL
-    # examples are shown as plain text.
+    # Zensical renders fences with pymdownx.superfences, which colours
+    # them with Pygments. APL input is fenced as APL and output as text,
+    # which stays plain. Blocks are marked with their language
+    # (language-APL), whose tokens docs/css/main.css colours, and keep
+    # their leading blank lines, which separate one example from the next.
     - pymdownx.highlight:
-        use_pygments: false
+        pygments_lang_class: true
+        stripnl: false
     # Keeps the headings within pages out of the navigation.
     - toc:
         toc_depth : "1-1"
