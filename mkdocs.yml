@@ -50,18 +50,13 @@ extra_javascript:
   - scripts/matomo.js
   - scripts/track-test-buttons.js
 
-plugins:
-  - search
-
 markdown_extensions:
-    - admonition
-    - pymdownx.details
     # Zensical always renders fences with pymdownx.superfences, which
     # highlights them with Pygments unless told otherwise. Fenced APL
     # examples are shown as plain text.
     - pymdownx.highlight:
         use_pygments: false
-    - meta
+    # Keeps the headings within pages out of the navigation.
     - toc:
         toc_depth : "1-1"
 nav:
