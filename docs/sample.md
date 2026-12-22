@@ -31,10 +31,25 @@ problem:
 
 ```APL
       (your_function) 'COOLAPL'
+```
+
+```text
 3
+```
+
+```APL
       (your_function) ''          ⍝ empty argument
+```
+
+```text
 0
+```
+
+```APL
       (your_function) 'NVWLSHR'   ⍝ no vowels here
+```
+
+```text
 0
 ```
 
@@ -43,12 +58,27 @@ problem:
 
 <p>Some of the examples use "boxed display" to make the structure of the returned results clearer. Boxing is always enabled <a href=https://tryapl.org/?a=%u2373%A8%u23734&run>on TryAPL</a> and can be enabled in your local APL Session with the <code>]Box</code> user command:</p>
 
-``` APL
+```APL
       ⍳¨⍳4
+```
+
+```text
  1  1 2  1 2 3  1 2 3 4 
+```
+
+```APL
       ]Box on
+```
+
+```text
 Was OFF
+```
+
+```APL
       ⍳¨⍳4
+```
+
+```text
 ┌─┬───┬─────┬───────┐
 │1│1 2│1 2 3│1 2 3 4│
 └─┴───┴─────┴───────┘
@@ -58,10 +88,19 @@ Was OFF
 
 Here are a dfn and a tacit solution:
 
-```
+```APL
       {+/⍵∊'AEIOU'} 'COOLAPL'   ⍝ dfn
+```
+
+```text
 3
+```
+
+```APL
       (+/∊∘'AEIOU') 'COOLAPL'     ⍝ tacit function
+```
+
+```text
 3
 ```
 

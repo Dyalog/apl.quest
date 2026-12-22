@@ -57,7 +57,7 @@ pre{
 :root > * , [data-md-color-scheme="default"] {
   color: #2e3440;
   --md-primary-fg-color: #4c566a;
-  --md-default-bg-color: #eceff4;
+  --md-default-bg-color: #ffffff;
   --md-primary-fg-color--dark: #eceff4;
 
   --md-accent-fg-color: #5e81ac;
@@ -66,6 +66,10 @@ pre{
   --md-accent-bg-color--light: #fff;
   
   --md-typeset-a-color: #5e81ac!important;
+
+  --md-code-fg-color: #2e3440;
+  --code-name-color: #434c5e;
+  --md-typeset-mark-color: #e5e9f0;
 }
 
 [data-md-color-scheme="slate"] {
@@ -81,6 +85,10 @@ pre{
   --md-hue: 220; 
   
   --md-typeset-a-color: #88c0d0;
+
+  --md-code-fg-color: #eceff4;
+  --code-name-color: #d8dee9;
+  --md-typeset-mark-color: #434c5e;
 }
 
 .pdiv code {
@@ -93,7 +101,7 @@ pre{
 }
 
 #p_Input {
-    background: #fff;
+    background: #eceff4;
     flex-grow: 1;
     padding: 1ex;
     border: 0.5ex solid transparent;
@@ -104,7 +112,7 @@ pre{
 }
 
 [data-md-color-scheme="slate"] #p_Input {
-    background: #000;
+    background: #3b4252;
 }
 
 .pdiv {
@@ -255,4 +263,63 @@ kbd {
         color:unset;
         background-color:unset;
     }
+}
+
+/* Code text is Nord's plain text: Polar Night on light pages and Snow
+   Storm on dark ones (--md-code-fg-color). APL input takes the colours of
+   the Nord scheme of Ride, Dyalog's IDE, by Pygments' token classes; Frost
+   and Aurora are the same in both schemes, as Nord prescribes. */
+.language-APL .o,
+.language-APL .sr {
+  color: #81a1c1;
+}
+.language-APL .na,
+.language-APL .kd {
+  color: #88c0d0;
+}
+.language-APL .kt {
+  color: #5e81ac;
+}
+.language-APL .m,
+.language-APL .no {
+  color: #b48ead;
+}
+.language-APL .s1,
+.language-APL .s2 {
+  color: #a3be8c;
+}
+.language-APL .nf,
+.language-APL .vg {
+  color: #ebcb8b;
+}
+.language-APL .nv {
+  color: var(--code-name-color);
+}
+.language-APL .c1 {
+  color: #616e88;
+}
+.language-APL .p,
+.language-APL .bp {
+  color: var(--md-code-fg-color);
+}
+
+/* An example is a run of blocks, input and output in turn; they join into
+   one. */
+.highlight:has(+ .highlight) {
+  margin-bottom: 0;
+}
+.highlight:has(+ .highlight) pre {
+  margin-bottom: 0;
+}
+.highlight:has(+ .highlight) pre > code {
+  padding-bottom: 0;
+}
+.highlight + .highlight {
+  margin-top: 0;
+}
+.highlight + .highlight pre {
+  margin-top: 0;
+}
+.highlight + .highlight pre > code {
+  padding-top: 0;
 }

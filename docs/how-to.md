@@ -23,12 +23,27 @@ structure of the returned results clearer. Boxing is always enabled on
 and can be enabled in your local APL Session with the `]Box`
 user command:
 
-``` APL
+```APL
       ⍳¨⍳4
+```
+
+```text
  1  1 2  1 2 3  1 2 3 4 
+```
+
+```APL
       ]Box on
+```
+
+```text
 Was OFF
+```
+
+```APL
       ⍳¨⍳4
+```
+
+```text
 ┌─┬───┬─────┬───────┐
 │1│1 2│1 2 3│1 2 3 4│
 └─┴───┴─────┴───────┘

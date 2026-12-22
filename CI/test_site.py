@@ -108,6 +108,9 @@ APL_TOKEN_COLOURS = {
 # elevated (nord1) shades in dark mode.
 PAGE_BACKGROUND = ("#ffffff", "#2e3440")
 ANSWER_FIELD_BACKGROUND = ("#eceff4", "#3b4252")
+# Nord's colours for highlighting text, light then dark: nord5 in bright
+# designs and nord2 in dark ones.
+MARK_COLOUR = ("#e5e9f0", "#434c5e")
 # Selectors that set each colour scheme's custom properties in main.css.
 SCHEME_SCOPES = {
     "light": [":root > *"],
@@ -724,7 +727,7 @@ class BuiltSite(unittest.TestCase):
         for scheme, index in (("light", 0), ("dark", 1)):
             with self.subTest(scheme=scheme, token="plain text"):
                 self.assertEqual(
-                    site_value(".highlight code", "color", scheme), PLAIN[index]
+                    scheme_property("--md-code-fg-color", scheme), PLAIN[index]
                 )
             for token, colours in APL_TOKEN_COLOURS.items():
                 with self.subTest(scheme=scheme, token=token):
@@ -747,6 +750,14 @@ class BuiltSite(unittest.TestCase):
                 self.assertEqual(
                     site_value("#p_Input", "background", scheme),
                     ANSWER_FIELD_BACKGROUND[index],
+                )
+
+    def test_marks_text_in_nords_highlighting_colours(self):
+        for scheme, index in (("light", 0), ("dark", 1)):
+            with self.subTest(scheme=scheme):
+                self.assertEqual(
+                    scheme_property("--md-typeset-mark-color", scheme),
+                    MARK_COLOUR[index],
                 )
 
     def test_never_nests_a_code_block_inside_a_paragraph(self):
